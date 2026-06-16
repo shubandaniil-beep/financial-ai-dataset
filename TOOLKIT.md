@@ -1,27 +1,28 @@
-# Инструменты работы с датасетом
+# Data Processing Toolkit
 
-После запуска `collect.py` получаешь сырые данные по папкам. Вот утилиты для их обработки перед обучением моделей.
+After running `collect.py`, process raw data with these utilities before training models.
 
-## 1. Конвертер SEC XBRL → CSV
-**Файл:** [`sec_json_to_csv.py`](sec_json_to_csv.py)
+## 1. SEC XBRL to CSV Converter
 
-Преобразует JSON companyfacts в плоские CSV-таблицы фундаментальных данных.
+**File:** `sec_json_to_csv.py`
+
+Transforms JSON companyfacts into flat CSV tables of fundamental data.
 
 ```bash
 python3 sec_json_to_csv.py
 ```
 
-**Вывод:** `features/AAPL_features.csv`, `features/MSFT_features.csv` и т.д.
+**Output:** `features/AAPL_features.csv`, `features/MSFT_features.csv`, etc.
 
-**Что внутри (на компанию):**
-- `concept` — что (выручка, активы, EBITDA…) в формате `us-gaap:Revenues`
-- `value` — цифра
-- `unit` — измеритель (USD, shares…)
-- `end` — дата отчёта (2023-12-31)
-- `filed` — дата подачи
-- `frame` — интервал (FY2023, CY2023Q1…)
+**Contents (per company):**
+- `concept` — metric name (e.g., `us-gaap:Revenues`)
+- `value` — numeric value
+- `unit` — measurement unit (USD, shares, etc.)
+- `end` — reporting date (2023-12-31)
+- `filed` — filing date
+- `frame` — period (FY2023, CY2023Q1, etc.)
 
-**Пример:**
+**Example:**
 
 ```python
 import pandas as pd
@@ -30,18 +31,19 @@ revenues = gaap[gaap['concept'] == 'us-gaap:Revenues']
 print(revenues[['end', 'value', 'unit']])
 ```
 
-## 2. Агрегатор котировок в панельный формат
-**Файл:** [`quotes_panel.py`](quotes_panel.py)
+## 2. Quotes Panel Aggregator
 
-Собирает разрозненные CSV по акциям в один большой файл (по годам).
+**File:** `quotes_panel.py`
+
+Combines individual stock CSVs into one large panel (by year).
 
 ```bash
 python3 quotes_panel.py
 ```
 
-**Вывод:** `quotes/quotes_2020.csv.gz`, `quotes/2021.csv.gz`…
+**Output:** `quotes/quotes_2020.csv.gz`, `quotes/2021.csv.gz`...
 
-**Формат (Long/Panel):**
+**Format (Long/Panel):**
 
 ```
 Date,Ticker,Open,High,Low,Close,AdjClose,Volume
@@ -50,7 +52,7 @@ Date,Ticker,Open,High,Low,Close,AdjClose,Volume
 …
 ```
 
-Сжимается gzip (100M → 20M), легко загружается в памяти по годам:
+Compressed with gzip (100M → 20M), easy to load by year:
 
 ```python
 import gzip, csv
@@ -60,36 +62,37 @@ with gzip.open("quotes/quotes_2020.csv.gz") as f:
         print(f"{row['Ticker']} {row['Date']}: {row['Close']}")
 ```
 
-## 3. Базовая модель (baseline)
-**Файл:** [`baseline_model.py`](baseline_model.py)
+## 3. Baseline Model
 
-Тренирует простую линейную модель на 50 первых акциях без фреймворков.
+**File:** `baseline_model.py`
+
+Trains a simple linear model on 50 stocks without ML frameworks.
 
 ```bash
 python3 baseline_model.py
 ```
 
-**Что делает:**
-- Вычисляет Moving Average (20/50 дней)
-- Строит линейную регрессию: MA_ratio → доходность
-- Cross-validation: 80/20 split по датам
-- Метрики: корреляция, Шарпе, волатильность
+**What it does:**
+- Computes Moving Averages (20/50 days)
+- Linear regression: MA_ratio → next-day return
+- Cross-validation: 80/20 time-based split
+- Metrics: correlation, Sharpe ratio, volatility
 
-**Вывод:**
+**Output:**
 ```
   [1] A: 257 obs, model a=0.045 b=-0.00234
   [2] AA: 241 obs, model a=-0.023 b=0.00145
   …
-Валидация (4521 наблюдений):
-  Корреляция: 0.142
-  Доходность (тестовая): 0.03% в день
-  Волатильность: 2.15%
-  Шарпе (годовой): 0.24
+Validation (4521 observations):
+  Correlation: 0.142
+  Daily return (test): 0.03%
+  Volatility: 2.15%
+  Sharpe (annualized): 0.24
 ```
 
-## Интеграция с ML-фреймворками
+## ML Framework Integration
 
-### NumPy/SciPy (научные вычисления)
+### NumPy/SciPy
 
 ```python
 import numpy as np, pandas as pd, glob
@@ -105,7 +108,7 @@ X = panel[['ret']].values
 y = panel[['ret']].shift(-1).values
 ```
 
-### PyTorch/TensorFlow (LSTM для временных рядов)
+### PyTorch (LSTM for time series)
 
 ```python
 import torch, pandas as pd
@@ -113,26 +116,26 @@ import torch, pandas as pd
 df = pd.read_csv("data/market/equities/AAPL.csv")
 prices = torch.tensor(df['AdjClose'].values, dtype=torch.float32).unsqueeze(1)
 
-# Shape: (T, 1) — подаём в LSTM слой
+# Shape: (T, 1) — feed to LSTM layer
 lstm = torch.nn.LSTM(input_size=1, hidden_size=32, num_layers=2)
 output, _ = lstm(prices)  # (T, 32)
 ```
 
-### XGBoost (табличный градиентный бустинг)
+### XGBoost (tabular gradient boosting)
 
 ```python
-import xgboost as xgb, pandas as pd
+import xgboost as xgb, pandas as pd, glob
 
-# Объединяем все котировки в одну таблицу с фичами
+# Merge all quotes into one table with features
 data = pd.concat([
     pd.read_csv(f) for f in glob.glob("data/market/equities/*.csv")
 ])
 
-# Признаки
+# Features
 data['ma5'] = data.groupby('Ticker')['Close'].transform(lambda x: x.rolling(5).mean())
 data['vol'] = data.groupby('Ticker')['Close'].transform(lambda x: x.pct_change().rolling(20).std())
 
-# Целевая переменная: доходность через день
+# Target: return 1 day ahead
 data['target'] = data.groupby('Ticker')['Close'].transform(lambda x: x.pct_change().shift(-1))
 
 X = data[['ma5', 'vol']]
@@ -142,7 +145,7 @@ model = xgb.XGBRegressor(n_estimators=100)
 model.fit(X.dropna(), y.dropna())
 ```
 
-### Scikit-learn (классические алгоритмы)
+### Scikit-learn (classical ML)
 
 ```python
 from sklearn.linear_model import Ridge, Lasso
@@ -162,50 +165,192 @@ y = df.loc[X.index, 'target']
 scaler = StandardScaler()
 X_scaled = scaler.fit_transform(X)
 
-# Регрессия
+# Regression
 model = Ridge(alpha=1.0)
 model.fit(X_scaled[:int(0.8*len(X))], y[:int(0.8*len(X))])
 preds = model.predict(X_scaled[int(0.8*len(X)):])
 ```
 
-## Советы по обучению
-
-1. **Доходности, не цены:** логарифмическая доходность `log(P_t / P_{t-1})` стабильнее цен.
-
-2. **Normalization:** волатильность варьируется (BTC ~2%, синие фишки ~1%), нормализуй по датам или тикерам.
-
-3. **Data leakage:** если включаешь фундаментал, используй only-released данные (`filed` < дата прогноза).
-
-4. **Train/test split:** по дате, не случайно! Иначе течёт инфа будущего в обучение.
-
-5. **Макро фичи:** объедини FRED (ФРС) с котировками по дате — инфляция, ставки и т.д.
+### TensorFlow/Keras
 
 ```python
-fred_cpi = pd.read_csv("data/macro/CPIAUCSL.csv", parse_dates=[0], index_col=0)
-quotes = pd.read_csv("data/market/equities/AAPL.csv", parse_dates=["Date"])
-merged = quotes.merge(fred_cpi.rename(columns={'CPIAUCSL': 'cpi'}),
-                      left_on='Date', right_index=True, how='left')
+import numpy as np, pandas as pd
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import LSTM, Dense, Dropout
+
+df = pd.read_csv("data/market/equities/AAPL.csv")
+prices = df['AdjClose'].values
+returns = np.diff(np.log(prices))
+
+# Sequence length: 20 days
+seq_len = 20
+X = np.array([returns[i:i+seq_len] for i in range(len(returns)-seq_len)])
+y = returns[seq_len:]
+
+model = Sequential([
+    LSTM(64, input_shape=(seq_len, 1), return_sequences=True),
+    Dropout(0.2),
+    LSTM(32),
+    Dense(1)
+])
+model.compile(loss='mse', optimizer='adam')
+model.fit(X.reshape(-1, seq_len, 1), y, epochs=10, batch_size=32)
 ```
 
-6. **Cross-validation:** walk-forward validation (обучаешь на прошлом, тестируешь на будущем в движущемся окне).
+## Training Best Practices
+
+1. **Use log returns, not prices:**
+   ```python
+   log_ret = np.log(prices[1:] / prices[:-1])  # better than pct_change()
+   ```
+
+2. **Normalize by date or ticker:**
+   ```python
+   data['ret_norm'] = data.groupby('Date')['ret'].transform(lambda x: (x - x.mean()) / (x.std() + 1e-8))
+   ```
+
+3. **No data leakage on fundamentals:**
+   ```python
+   # Only use data published BEFORE prediction date
+   relevant = fund[fund['filed'] < prediction_date]
+   ```
+
+4. **Time-based splits (critical!):**
+   ```python
+   # Wrong:
+   from sklearn.model_selection import train_test_split
+   X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+   
+   # Correct:
+   from sklearn.model_selection import TimeSeriesSplit
+   tscv = TimeSeriesSplit(n_splits=5)
+   for train_idx, test_idx in tscv.split(X):
+       X_train, X_test = X[train_idx], X[test_idx]
+       model.fit(X_train, y[train_idx])
+       score = model.score(X_test, y[test_idx])
+   ```
+
+5. **Merge macro data with quotes:**
+   ```python
+   fred_cpi = pd.read_csv("data/macro/CPIAUCSL.csv", parse_dates=[0], index_col=0)
+   quotes = pd.read_csv("data/market/equities/AAPL.csv", parse_dates=["Date"])
+   merged = quotes.merge(fred_cpi.rename(columns={'CPIAUCSL': 'cpi'}),
+                         left_on='Date', right_index=True, how='left')
+   ```
+
+6. **Feature engineering:**
+   ```python
+   df['ma5'] = df['Close'].rolling(5).mean()
+   df['ma20'] = df['Close'].rolling(20).mean()
+   df['vol_20'] = df['Close'].pct_change().rolling(20).std()
+   df['rsi'] = ... # your RSI calculation
+   df['macd'] = ... # your MACD calculation
+   ```
+
+7. **Handle missing data properly:**
+   ```python
+   # Forward-fill for technical indicators, drop for returns
+   data['ma20'] = data['Close'].rolling(20).mean().fillna(method='ffill')
+   data = data.dropna()
+   ```
+
+## Recommended Datasets Sizes
+
+| Use Case | Size | Training Time |
+|----------|------|----------------|
+| Prototyping | 100K rows | <1 min |
+| Baseline models | 500K rows | 1–5 min |
+| XGBoost production | 1–5M rows | 10–30 min |
+| LSTM/GRU | 50K–500K rows | 10–60 min (GPU: 1–10 min) |
+| Transformer fine-tuning | 1M+ rows | hours (GPU required) |
+
+Our 8 GB dataset contains ~5M quote rows + full company fundamentals—suitable for all above.
+
+## Data Quality Checks
 
 ```python
-from sklearn.model_selection import TimeSeriesSplit
+import pandas as pd
 
-tscv = TimeSeriesSplit(n_splits=5)
-for train_idx, test_idx in tscv.split(X):
-    X_train, X_test = X[train_idx], X[test_idx]
-    model.fit(X_train, y[train_idx])
-    score = model.score(X_test, y[test_idx])
+df = pd.read_csv("data/market/equities/AAPL.csv")
+
+# Check for nulls
+print(df.isnull().sum())
+
+# Check OHLC consistency
+assert (df['High'] >= df['Low']).all(), "High < Low found!"
+assert (df['High'] >= df['Close']).all(), "High < Close found!"
+assert (df['Low'] <= df['Close']).all(), "Low > Close found!"
+
+# Check date continuity (optional, markets are closed weekends)
+df['Date'] = pd.to_datetime(df['Date'])
+df = df.sort_values('Date')
+print(f"Date range: {df['Date'].min()} to {df['Date'].max()}")
+
+# Check for duplicates
+print(f"Duplicate dates: {df['Date'].duplicated().sum()}")
 ```
 
-## Размер под обучение
+## Advanced: Creating Custom Features
 
-| Фреймворк | Рекомендуемый объём | Прибл. ВП |
-|-----------|-------------------|----------|
-| Linear/Ridge | любой | < 1GB |
-| XGBoost | 100K–1M строк | 1–4GB |
-| LSTM (PyTorch) | 50K–500K | 2–8GB (GPU рекомендуется) |
-| Трансформер (BERT финансовый) | 1M+ | 8–16GB+ |
+```python
+import pandas as pd, numpy as np
 
-2GB датасета достаточно для всех, кроме самых больших трансформеров.
+df = pd.read_csv("data/market/equities/AAPL.csv")
+df = df.sort_values('Date').reset_index(drop=True)
+
+# Momentum
+df['momentum_5'] = df['Close'].pct_change(5)
+df['momentum_20'] = df['Close'].pct_change(20)
+
+# Volatility
+df['vol_20'] = df['Close'].pct_change().rolling(20).std()
+df['vol_60'] = df['Close'].pct_change().rolling(60).std()
+
+# Relative Strength Index (RSI)
+def calc_rsi(prices, period=14):
+    deltas = np.diff(prices)
+    up = deltas[deltas > 0].sum() / period
+    down = -deltas[deltas < 0].sum() / period
+    rs = up / down if down else 0
+    return 100 * rs / (1 + rs)
+
+df['rsi_14'] = df['Close'].rolling(14).apply(calc_rsi, raw=False)
+
+# MACD
+ema_12 = df['Close'].ewm(span=12).mean()
+ema_26 = df['Close'].ewm(span=26).mean()
+df['macd'] = ema_12 - ema_26
+df['signal_line'] = df['macd'].ewm(span=9).mean()
+
+print(df.head())
+```
+
+## Troubleshooting
+
+**Problem:** Dataset too large for RAM
+```python
+# Read in chunks
+for chunk in pd.read_csv("data/market/equities/AAPL.csv", chunksize=10000):
+    process(chunk)
+```
+
+**Problem:** Memory error with all stocks
+```python
+# Process by year or by ticker group
+import glob
+for csv_file in glob.glob("data/market/equities/*.csv"):
+    df = pd.read_csv(csv_file)
+    # train and forget (don't accumulate)
+```
+
+**Problem:** Inconsistent data formats
+```python
+# Ensure consistent types
+df['Close'] = pd.to_numeric(df['Close'], errors='coerce')
+df['Volume'] = pd.to_numeric(df['Volume'], errors='coerce')
+df['Date'] = pd.to_datetime(df['Date'])
+```
+
+---
+
+See **README_EN.md** for full documentation and examples.
